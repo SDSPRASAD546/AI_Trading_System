@@ -1,0 +1,7 @@
+python-dotenv
+asycio
+telebot
+requests
+pandas
+pathlib
+json
