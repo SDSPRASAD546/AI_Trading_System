@@ -5,12 +5,24 @@ import datetime
 from pathlib import Path
 from io import StringIO
 import pandas as pd
+from pandas.io.common import file_path_to_url
+from telebot.apihelper import convert_gift_to_stars
+
 from Fetch_Historical_Data import Fetch_Historical_Data
 import time
 
-class Setup:
+class AppConfig():
     def __init__(self):
-        pass
+        self.today = ""
+        self.from_day = ""
+        self.History_Data_File_Path = ""
+        self.Bhavcopy_Data_File_Path = ""
+        self.historical_index_file_path = ""
+
+
+class Setup:
+    def __init__(self,config):
+        self.config = config
 
 
 
@@ -68,36 +80,52 @@ class Setup:
             os.environ['From_Day'] = from_day.strftime('%Y-%m-%d')
 
         else:
-            today = datetime.datetime.now()
-            from_date = today - datetime.timedelta(days=1)
-            if today.weekday() in [5, 6] or (holidays_df is not None and today in holidays_df['date'].values):
+            self.today = datetime.datetime.now()
+            self.from_date = self.today - datetime.timedelta(days=1)
+            if self.ftoday.weekday() in [5, 6] or (holidays_df is not None and self.today in holidays_df['date'].values):
                 print(f"Today is a holiday or weekend. No data will be fetched.")
 
     def check_history_file(self):
+        pre_market_load = None
         try:
-            history_path = os.getenv('History_Data_File_Path')
+            history_path: str  = os.getenv('History_Data_File_Path')
 
-            file_path = Path(history_path.strip())
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            print(f"History data folder created at {file_path}")
-            if os.path.exists(f'Data/historical_data{os.getenv("Today")}.json'):
-                with open('Data/historical_data.json', 'r') as f:
-                    data = f.read()
-                    if not data.strip():
-                        print("historical_data.json file is empty. Fetching data...")
-                        pre_market_load = Fetch_Historical_Data()
-                        pre_market_load.load_data_into_file()
-                        pre_market_load.load_nifty_index_data()
-                        print("Data fetched and saved successfully.")
-            else:
-                print("historical_data.json file is not found. Fetching data...")
-                pre_market_load = Fetch_Historical_Data()
+            folder_path = Path(history_path)
+            folder_path.parent.mkdir(parents=True, exist_ok=True)
+            print(os.getenv("Today"), os.getenv("From_Date"))
+
+            symbol_historical_file_path = folder_path / f'historical_data{os.getenv("Today")}.json'
+            index_historical_file_path =  folder_path / f'historical_index_data{os.getenv("Today")}.json'
+
+            if not os.path.exists(symbol_historical_file_path) and not os.path.exists(index_historical_file_path):
+            #     with open(file_path, 'r') as f:
+            #         data = json.load( f).read()
+            #         key = data.keys(0).strip
+            #         if not data.get(key, {}).get('candles', {}):
+            #             print(f"historical_data{os.getenv('Today')}.json file is empty. Fetching data...")
+            #             pre_market_load = Fetch_Historical_Data()
+            #             pre_market_load.load_data_into_file()
+            #             pre_market_load.load_nifty_index_data()
+            #             print("Data fetched and saved successfully.")
+            #         else
+            #
+            # else:
+                print(f"historical_data{os.getenv('Today')}.json file is not found. Fetching data...")
+                pre_market_load = Fetch_Historical_Data(config=self.config)
                 pre_market_load.load_data_into_file()
                 pre_market_load.load_nifty_index_data()
+
+
                 print("Data fetched and saved successfully.")
+                print(pre_market_load.nifty_df)
+            else:
+
+                self.config.historical_file_path = symbol_historical_file_path
+                self.config.historical_index_file_path = index_historical_file_path
 
         except Exception as e:
             print(f"Something went wrong in Data folder creation: {e}")
+
 
     def get_nse_securities_bhavcopy(self):
 
@@ -114,10 +142,9 @@ class Setup:
 
         print(f"Fetching Bhavcopy for: {formatted_date}")
 
-        file_path = Path('Data')
-        file_path.mkdir(parents=True, exist_ok=True)
 
-        bhav_file_path = file_path / f"bhavcopy{date_str}.csv"
+
+        bhav_file_path = Path("Data/bhavcopy{date_str}.csv")
 
         if not bhav_file_path.exists():
 
