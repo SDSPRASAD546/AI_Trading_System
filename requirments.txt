@@ -1,7 +1,5 @@
 python-dotenv
-asycio
-telebot
+pyTelegramBotAPI
 requests
 pandas
-pathlib
-json
+matplotlib
