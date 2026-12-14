@@ -3,7 +3,7 @@ import datetime
 import pandas
 import os
 import json
-#import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
 from io import StringIO
@@ -14,12 +14,9 @@ from Fetch_Historical_Data import Fetch_Historical_Data
 
 
 class Premarket_TechnicalIndicators:
-    def __init__(self,config):
+    def __init__(self):
         self.columns = ['timestamp', 'open', 'high', 'low', 'close', 'volume', 'io']
         self.mdf = pd.DataFrame() #Master Data Frame
-        self.index_mdf = pd.DataFrame()
-        self.config = config
-
 
     def wilder_smoother(self, series, period=14):
         return series.ewm(alpha=1 / period, adjust=False).mean()
@@ -47,29 +44,16 @@ class Premarket_TechnicalIndicators:
 
     #create Master Data Frame
     def create_MDF(self):
-
         rawdata = {}
-        index_rawdata = {}
         all_data = []
-        i_all_data = []
         try:
-            if os.path.exists(f"Data/historical_data{os.getenv('Today')}.json"):
-                with open(f"Data/historical_data{os.getenv('Today')}.json", "r") as f:
+            if os.path.exists("Data/historical_data.json"):
+                with open("Data/historical_data.json", "r") as f:
                    rawdata = json.load(f)
-
-
             else:
-                print(f"historical_data{os.getenv('Today')}.json file does not exist. --> from technical indicators (createMDF) ")
-
-
-            if os.path.exists(self.config.historical_index_file_path):
-                with open(self.config.historical_index_file_path, "r") as file:
-                    index_rawdata = json.load(file)
-            else:
-                print("historical_index_file_path is not found")
+                print("historical_data.json file does not exist. --> from technical indicators (createMDF) ")
         except Exception as e:
-            print(f"Error reading historical_data{os.getenv("Today")}.json: {e}")
-
+            print(f"Error reading historical_data.json: {e}")
         for symbol,candle_Data in rawdata.items():
             data = candle_Data['candles']
             temp_df = pd.DataFrame(data, columns=self.columns)
@@ -83,21 +67,8 @@ class Premarket_TechnicalIndicators:
         self.mdf = self.mdf.sort_values(
             by=['symbol', 'timestamp']
         ).reset_index(drop=True)
-        for i_symbol,i_candle_Data in index_rawdata.items():
-            i_data = i_candle_Data['candles']
-            i_temp_df = pd.DataFrame(i_data, columns=self.columns)
-            i_temp_df.insert(0, 'symbol', i_symbol)
-            i_temp_df['time_frame'] = 5
-            i_temp_df['timestamp'] = pd.to_datetime(i_temp_df['timestamp'])
-            i_all_data.append(i_temp_df)
 
-        self.index_mdf = pd.concat(i_all_data, ignore_index=True)
-
-        self.index_mdf = self.index_mdf.sort_values(
-            by=['symbol', 'timestamp']
-        ).reset_index(drop=True)
-
-        return self.mdf,self.index_mdf
+        return self.mdf
 
 
 
@@ -245,21 +216,19 @@ class Premarket_TechnicalIndicators:
     def rank_leaders_and_laggers(self,group):
         symbol = group.name
         group = group.copy()
-        nifty = self.index_mdf.copy().sort_index()
+
         group['return_in_last_1D'] = (group['close'] - group['close'].shift(1)) / group['close'].shift(1) * 100
         group['return_in_last_5D'] = (group['close'] - group['close'].shift(5)) / group['close'].shift(5) * 100
         group['return_in_last_10D'] = (group['close'] - group['close'].shift(10)) / group['close'].shift(10) * 100
         group['return_in_last_20D'] = (group['close'] - group['close'].shift(20)) / group['close'].shift(20) * 100
-        group['index_return_in_last_20D'] = (nifty['close'] - nifty['close'].shift(20)) / nifty['close'].shift(20) * 100
-        print("symbol dimentions", group.shape,"\n index dimentions",self.index_mdf.shape)
-        print("from rank function group name ",symbol,"\n",group['index_return_in_last_20D'])
-        group['relative_strength'] = group['return_in_last_20D'] - group['index_return_in_last_20D']
+        obj = Fetch_Historical_Data()
+
+        group['relative_strength'] = group['return_in_last_20D'] - obj.nifty_df['close'].pct_change(periods=20) * 100
         group['symbol'] = symbol
         return group
     def start_technical_indicators_analysis(self):
 
-        self.mdf,self.index_mdf = self.create_MDF()
-
+        self.mdf = self.create_MDF()
         self.moving_average()
         self.exponential_moving_average()
 
@@ -287,21 +256,22 @@ class Premarket_TechnicalIndicators:
         pd.set_option('display.max_rows', 50)
         pd.set_option('display.float_format', '{:.2f}'.format)
 
+        #print(self.mdf.groupby('symbol').tail(1))
+class Show_Technical_Anlaysis:
+    def __init__(self, mdf):
+        self.mdf = mdf
+    def show_ema(self):
         print(self.mdf.groupby('symbol').tail(1))
-# class Show_Technical_Anlaysis:
-#     def __init__(self, mdf):
-#         self.mdf = mdf
-#     def show_ema(self):
-#         print(self.mdf.groupby('symbol').tail(1))
-#         plt.figure(figsize=(12, 6))
-#         #for symbol in self.mdf['symbol'].unique():
-#         symbol_data = self.mdf[self.mdf['symbol'] == 'ENVIRO INFRA ENGINEERS L']
-#         #plt.plot(symbol_data['timestamp'], symbol_data['close'], label=f'ENVIRO INFRA ENGINEERS L Close Price', marker = '*')
-#         plt.plot(symbol_data['timestamp'], symbol_data['ROC'], label=f'ENVIRO INFRA ENGINEERS L 9 EMA', linestyle='--', marker = '.')
-#
-#         plt.title('Close Price and 9 EMA for Symbols')
-#         plt.xlabel('Timestamp')
-#         plt.ylabel('Price')
-#         plt.legend()
-#         plt.grid()
-#         plt.show()
+        plt.figure(figsize=(12, 6))
+        #for symbol in self.mdf['symbol'].unique():
+        symbol_data = self.mdf[self.mdf['symbol'] == 'ENVIRO INFRA ENGINEERS L']
+        #plt.plot(symbol_data['timestamp'], symbol_data['close'], label=f'ENVIRO INFRA ENGINEERS L Close Price', marker = '*')
+        plt.plot(symbol_data['timestamp'], symbol_data['ROC'], label=f'ENVIRO INFRA ENGINEERS L 9 EMA', linestyle='--', marker = '.')
+
+        plt.title('Close Price and 9 EMA for Symbols')
+        plt.xlabel('Timestamp')
+        plt.ylabel('Price')
+        plt.legend()
+        plt.grid()
+        plt.show()
+
