@@ -12,13 +12,14 @@ import pandas as pd
 class Fetch_Historical_Data:
 
     def __init__(self,config):
-        self.today = os.getenv('Today').strip()
-        self.from_date = os.getenv('From_Day').strip()
+        self.config = config
+
+        self.today = self.config.today
+        self.from_date = self.config.from_day
         self.df = pd.read_json("NSE.json")
         self.symbol_df = pd.read_json("https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz")
         self.instrument_keys = self.symbol_df.loc[(self.symbol_df['instrument_type'] == 'EQ')]
         self.nifty_df = None
-        self.config = config
     def authenticate(self):
 
         headers = {
@@ -49,8 +50,8 @@ class Fetch_Historical_Data:
 
     def load_data_into_file(self):
         response = None
-        file_path = Path(f"Data/historical_data{os.getenv('Today')}.json")
-
+        file_path = Path(f"Data/historical_data{self.config.today}.json")
+        print(self.today,self.from_date)
         try:
             for i in range(5):  # range(len(self.instrument_keys)
 
@@ -69,6 +70,8 @@ class Fetch_Historical_Data:
                             # Do something with the response data (e.g., print it)
                             print("response received seccessfully")
                             self.write_data_into_file(file_path,symbol,response)
+                            print("Successfully loaded symbols historical data")
+
                             time.sleep(1)
                             break
                     except Exception as e:
@@ -78,7 +81,6 @@ class Fetch_Historical_Data:
                         else:
                             # Print an error message if the request was not successful
                             print(f"Error: {response.status_code} - {response.text}")
-                    print("Successfully loaded symbols historical data")
         except Exception as e:
             print(f"something went wrong in load_data_into_file: {e}")
 
@@ -103,6 +105,8 @@ class Fetch_Historical_Data:
                     if response.status_code == 200:
                         # Do something with the response data (e.g., print it)
                         self.write_data_into_file(file_path=file_path,symbol=instrument_key,response=response)
+                        print("Successfully loaded symbols historical data")
+
                         break
                     else:
                         raise ValueError
@@ -117,7 +121,6 @@ class Fetch_Historical_Data:
                         print(f"Retried 3 times and Error: {response.status_code} - {response.text}")
 
                         break
-                print("Successfully loaded symbols historical data")
 
         except Exception as e:
             print(f"something went wrong in load_nifty_index_data: {e}")
