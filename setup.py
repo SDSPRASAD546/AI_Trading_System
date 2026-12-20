@@ -18,6 +18,7 @@ class AppConfig():
         self.History_Data_File_Path = ""
         self.Bhavcopy_Data_File_Path = ""
         self.historical_index_file_path = ""
+        self.time_stamp = 3
 
 
 class Setup:
@@ -72,17 +73,19 @@ class Setup:
             while not is_trading_day(today):
                 today -= datetime.timedelta(days = 1)
 
-            os.environ['Today'] = today.strftime('%Y-%m-%d')
+            self.config.today = today.strftime('%Y-%m-%d')
 
-            from_day = today - datetime.timedelta(days=1)
+            from_day = today - datetime.timedelta(days=25)
             while not is_trading_day(from_day):
                 from_day -= datetime.timedelta(days=1)
-            os.environ['From_Day'] = from_day.strftime('%Y-%m-%d')
+            self.config.from_day = from_day.strftime('%Y-%m-%d')
 
         else:
-            self.today = datetime.datetime.now()
-            self.from_date = self.today - datetime.timedelta(days=1)
-            if self.ftoday.weekday() in [5, 6] or (holidays_df is not None and self.today in holidays_df['date'].values):
+            today  = datetime.datetime.now()
+            self.config.today =  today.strftime('%Y-%m-%d')
+            from_day =  today - datetime.timedelta(days=20)
+            self.config.from_day = from_day.strftime('%Y-%m-%d')
+            if today.weekday() in [5, 6] or (holidays_df is not None and self.config.today in holidays_df['date'].values):
                 print(f"Today is a holiday or weekend. No data will be fetched.")
 
     def check_history_file(self):
@@ -92,34 +95,24 @@ class Setup:
 
             folder_path = Path(history_path)
             folder_path.parent.mkdir(parents=True, exist_ok=True)
-            print(os.getenv("Today"), os.getenv("From_Date"))
+            print(self.config.today,self.config.from_day)
 
-            symbol_historical_file_path = folder_path / f'historical_data{os.getenv("Today")}.json'
-            index_historical_file_path =  folder_path / f'historical_index_data{os.getenv("Today")}.json'
+            symbol_historical_file_path = folder_path / f'historical_data{self.config.today}.json'
+            index_historical_file_path =  folder_path / f'historical_index_data{self.config.today}.json'
+            pre_market_load = Fetch_Historical_Data(config=self.config)
 
-            if not os.path.exists(symbol_historical_file_path) and not os.path.exists(index_historical_file_path):
-            #     with open(file_path, 'r') as f:
-            #         data = json.load( f).read()
-            #         key = data.keys(0).strip
-            #         if not data.get(key, {}).get('candles', {}):
-            #             print(f"historical_data{os.getenv('Today')}.json file is empty. Fetching data...")
-            #             pre_market_load = Fetch_Historical_Data()
-            #             pre_market_load.load_data_into_file()
-            #             pre_market_load.load_nifty_index_data()
-            #             print("Data fetched and saved successfully.")
-            #         else
-            #
-            # else:
+            if not os.path.exists(symbol_historical_file_path):
                 print(f"historical_data{os.getenv('Today')}.json file is not found. Fetching data...")
-                pre_market_load = Fetch_Historical_Data(config=self.config)
                 pre_market_load.load_data_into_file()
+                print("Stock Historical Data fetched and saved successfully.")
+            if not os.path.exists(index_historical_file_path):
+                print("Stock Historical Data already found , start fetching for the Index Historical Data")
                 pre_market_load.load_nifty_index_data()
+                print("Index Historical Data fetched and saved successfully.")
 
 
-                print("Data fetched and saved successfully.")
-                print(pre_market_load.nifty_df)
             else:
-
+                print("Both Historical Data Files Found")
                 self.config.historical_file_path = symbol_historical_file_path
                 self.config.historical_index_file_path = index_historical_file_path
 
@@ -129,7 +122,7 @@ class Setup:
 
     def get_nse_securities_bhavcopy(self):
 
-        from_day = os.getenv('From_Day')
+        from_day = self.config.from_day
 
         if not from_day:
             raise ValueError("From_Day environment variable is missing")
@@ -144,7 +137,7 @@ class Setup:
 
 
 
-        bhav_file_path = Path("Data/bhavcopy{date_str}.csv")
+        bhav_file_path = Path(f"Data/bhavcopy{date_str}.csv")
 
         if not bhav_file_path.exists():
 
