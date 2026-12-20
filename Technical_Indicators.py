@@ -3,7 +3,7 @@ import datetime
 import pandas
 import os
 import json
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
 from io import StringIO
@@ -14,9 +14,12 @@ from Fetch_Historical_Data import Fetch_Historical_Data
 
 
 class Premarket_TechnicalIndicators:
-    def __init__(self):
+    def __init__(self,config):
         self.columns = ['timestamp', 'open', 'high', 'low', 'close', 'volume', 'io']
         self.mdf = pd.DataFrame() #Master Data Frame
+        self.index_mdf = pd.DataFrame()
+        self.config = config
+
 
     def wilder_smoother(self, series, period=14):
         return series.ewm(alpha=1 / period, adjust=False).mean()
@@ -44,16 +47,29 @@ class Premarket_TechnicalIndicators:
 
     #create Master Data Frame
     def create_MDF(self):
+
         rawdata = {}
+        index_rawdata = {}
         all_data = []
+        i_all_data = []
         try:
-            if os.path.exists("Data/historical_data.json"):
-                with open("Data/historical_data.json", "r") as f:
+            if os.path.exists(f"Data/historical_data{self.config.today}.json"):
+                with open(f"Data/historical_data{self.config.today}.json", "r") as f:
                    rawdata = json.load(f)
+
+
             else:
-                print("historical_data.json file does not exist. --> from technical indicators (createMDF) ")
+                print(f"historical_data{self.config.today}.json file does not exist. --> from technical indicators (createMDF) ")
+
+
+            if os.path.exists(self.config.historical_index_file_path):
+                with open(self.config.historical_index_file_path, "r") as file:
+                    index_rawdata = json.load(file)
+            else:
+                print("historical_index_file_path is not found")
         except Exception as e:
-            print(f"Error reading historical_data.json: {e}")
+            print(f"Error reading historical_data{self.config.today}.json: {e}")
+
         for symbol,candle_Data in rawdata.items():
             data = candle_Data['candles']
             temp_df = pd.DataFrame(data, columns=self.columns)
@@ -67,8 +83,21 @@ class Premarket_TechnicalIndicators:
         self.mdf = self.mdf.sort_values(
             by=['symbol', 'timestamp']
         ).reset_index(drop=True)
+        for i_symbol,i_candle_Data in index_rawdata.items():
+            i_data = i_candle_Data['candles']
+            i_temp_df = pd.DataFrame(i_data, columns=self.columns)
+            i_temp_df.insert(0, 'symbol', i_symbol)
+            i_temp_df['time_frame'] = 5
+            i_temp_df['timestamp'] = pd.to_datetime(i_temp_df['timestamp'])
+            i_all_data.append(i_temp_df)
 
-        return self.mdf
+        self.index_mdf = pd.concat(i_all_data, ignore_index=True)
+
+        self.index_mdf = self.index_mdf.sort_values(
+            by=['symbol', 'timestamp']
+        ).reset_index(drop=True)
+
+        return self.mdf,self.index_mdf
 
 
 
@@ -178,7 +207,7 @@ class Premarket_TechnicalIndicators:
         group['OBV'] = group['signed_volume'].cumsum()
 
         #step 2
-        group['MFM'] = ((group['close'] - group['low']) - (group['high'] - group['close'])) / (group['high'] - group['low']).replace(0, np.nan)
+        group['MFM'] = ((group['close'] - group['low']) - (group['high'] - group['close'])) / (group['high'] - group['low'])
 
         #step 3
         group['MFV'] = group['MFM'] * group['volume']
@@ -186,20 +215,20 @@ class Premarket_TechnicalIndicators:
         #step 4
         if 'AD' not in group.columns or group['AD'].isna().all():
             group['AD'] = 0
-        group['AD'] = group['MFV'] + group['AD'].shift(1).fillna(0)
+        group['AD'] = group['MFV'].fillna(0) + group['AD'].shift(1).fillna(0)
         group['symbol'] = symbol
         return group.drop(columns=['signed_volume'], inplace=False)
     def cmf_20(self,group):
         symbol = group.name
         group = group.copy()
-        group['CMF_20'] = group['MFV'].rolling(window=20).sum() / group['volume'].rolling(window=20).sum().replace(0, np.nan)
+        group['CMF_20'] = group['MFV'].fillna(0).rolling(window=20).sum() / group['volume'].fillna(0).rolling(window=20).sum()
         group['symbol'] = symbol
         return group.drop(columns=['MFM', 'MFV'], inplace=False)
 
-    def ATR_Ration(self,group):
+    def ATR_Ratio(self,group):
         symbol = group.name
         group = pd.DataFrame(group).copy()
-        group['ATR_Ratio'] = group['ATR'] / group['close']
+        group['ATR_Ratio'] = (group['ATR'] / group['close'])
         group['symbol'] = symbol
         return group
 
@@ -213,22 +242,45 @@ class Premarket_TechnicalIndicators:
         group['symbol'] = symbol
         return group.drop(columns=['MA', 'STD'], inplace=False)
 
-    def rank_leaders_and_laggers(self,group):
+    def rank_leaders_and_laggers(self, group):
         symbol = group.name
         group = group.copy()
+        nifty = self.index_mdf.copy()
 
-        group['return_in_last_1D'] = (group['close'] - group['close'].shift(1)) / group['close'].shift(1) * 100
-        group['return_in_last_5D'] = (group['close'] - group['close'].shift(5)) / group['close'].shift(5) * 100
-        group['return_in_last_10D'] = (group['close'] - group['close'].shift(10)) / group['close'].shift(10) * 100
-        group['return_in_last_20D'] = (group['close'] - group['close'].shift(20)) / group['close'].shift(20) * 100
-        obj = Fetch_Historical_Data()
 
-        group['relative_strength'] = group['return_in_last_20D'] - obj.nifty_df['close'].pct_change(periods=20) * 100
-        group['symbol'] = symbol
+        group["timestamp"] = pd.to_datetime(group["timestamp"])
+        nifty["timestamp"] = pd.to_datetime(nifty["timestamp"])
+
+        # Use the same calendar date for each stock and Nifty candle
+        group["date"] = group["timestamp"].dt.date
+        nifty["date"] = nifty["timestamp"].dt.date
+
+
+        stock_daily_close = (group.sort_values("timestamp").groupby("date")["close"].last())
+        nifty_daily_close = (nifty.sort_values("timestamp").groupby("date")["close"].last())
+
+        print(nifty_daily_close)
+        nifty_daily_returns = {days: nifty_daily_close.pct_change(periods=days) * 100 for days in (1, 5, 10, 20) }
+
+        group = group.sort_values("timestamp")
+
+        for days in (1, 5, 10, 20):
+            stock_return_col = f"return_in_last_{days}D"
+            index_return_col = f"index_return_in_last_{days}D"
+
+            stock_returns = stock_daily_close.pct_change(periods=days) * 100
+            group[stock_return_col] = group["date"].map(stock_returns)
+            group[index_return_col] = group["date"].map(nifty_daily_returns[days])
+
+        group["relative_strength_20D"] = ( group["return_in_last_20D"] - group["index_return_in_last_20D"])
+        group["symbol"] = symbol
+
         return group
+
     def start_technical_indicators_analysis(self):
 
-        self.mdf = self.create_MDF()
+        self.mdf,self.index_mdf = self.create_MDF()
+
         self.moving_average()
         self.exponential_moving_average()
 
@@ -245,7 +297,7 @@ class Premarket_TechnicalIndicators:
         self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.caluculate_volume_check,dic_lookup , window=20))
         self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.Accumulation_and_Distribution))
         self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.cmf_20))
-        self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.ATR_Ration))
+        self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.ATR_Ratio))
         self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.boilinger_bands, window=20, num_std_dev=2))
         self.mdf = (self.mdf.groupby('symbol', group_keys=False).apply(self.rank_leaders_and_laggers))
 
@@ -255,23 +307,23 @@ class Premarket_TechnicalIndicators:
         pd.set_option('display.width', 200)
         pd.set_option('display.max_rows', 50)
         pd.set_option('display.float_format', '{:.2f}'.format)
+        pd.set_option("display.precision", 8)
 
-        #print(self.mdf.groupby('symbol').tail(1))
-class Show_Technical_Anlaysis:
-    def __init__(self, mdf):
-        self.mdf = mdf
-    def show_ema(self):
         print(self.mdf.groupby('symbol').tail(1))
-        plt.figure(figsize=(12, 6))
-        #for symbol in self.mdf['symbol'].unique():
-        symbol_data = self.mdf[self.mdf['symbol'] == 'ENVIRO INFRA ENGINEERS L']
-        #plt.plot(symbol_data['timestamp'], symbol_data['close'], label=f'ENVIRO INFRA ENGINEERS L Close Price', marker = '*')
-        plt.plot(symbol_data['timestamp'], symbol_data['ROC'], label=f'ENVIRO INFRA ENGINEERS L 9 EMA', linestyle='--', marker = '.')
-
-        plt.title('Close Price and 9 EMA for Symbols')
-        plt.xlabel('Timestamp')
-        plt.ylabel('Price')
-        plt.legend()
-        plt.grid()
-        plt.show()
-
+# class Show_Technical_Anlaysis:
+#     def __init__(self, mdf):
+#         self.mdf = mdf
+#     def show_ema(self):
+#         print(self.mdf.groupby('symbol').tail(1))
+#         plt.figure(figsize=(12, 6))
+#         #for symbol in self.mdf['symbol'].unique():
+#         symbol_data = self.mdf[self.mdf['symbol'] == 'ENVIRO INFRA ENGINEERS L']
+#         #plt.plot(symbol_data['timestamp'], symbol_data['close'], label=f'ENVIRO INFRA ENGINEERS L Close Price', marker = '*')
+#         plt.plot(symbol_data['timestamp'], symbol_data['ROC'], label=f'ENVIRO INFRA ENGINEERS L 9 EMA', linestyle='--', marker = '.')
+#
+#         plt.title('Close Price and 9 EMA for Symbols')
+#         plt.xlabel('Timestamp')
+#         plt.ylabel('Price')
+#         plt.legend()
+#         plt.grid()
+#         plt.show()
