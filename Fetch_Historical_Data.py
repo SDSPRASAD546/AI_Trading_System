@@ -12,14 +12,12 @@ import pandas as pd
 class Fetch_Historical_Data:
 
     def __init__(self,config):
-        self.config = config
-
-        self.today = self.config.today
-        self.from_date = self.config.from_day
         self.df = pd.read_json("NSE.json")
         self.symbol_df = pd.read_json("https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz")
         self.instrument_keys = self.symbol_df.loc[(self.symbol_df['instrument_type'] == 'EQ')]
         self.nifty_df = None
+        self.config = config
+
     def authenticate(self):
 
         headers = {
@@ -51,7 +49,7 @@ class Fetch_Historical_Data:
     def load_data_into_file(self):
         response = None
         file_path = Path(f"Data/historical_data{self.config.today}.json")
-        print(self.today,self.from_date)
+
         try:
             for i in range(5):  # range(len(self.instrument_keys)
 
@@ -60,7 +58,7 @@ class Fetch_Historical_Data:
                     instrument_key = self.instrument_keys['instrument_key'].iloc[i]
                     print(symbol, instrument_key)
 
-                    url = f'https://api.upstox.com/v3/historical-candle/{instrument_key}/minutes/3/{self.today}/{self.from_date}'
+                    url = f'https://api.upstox.com/v3/historical-candle/{instrument_key}/minutes/3/{self.config.today}/{self.config.from_day}'
                     headers = self.authenticate()
                     try:
                         print(f"try {j}...")
@@ -70,8 +68,6 @@ class Fetch_Historical_Data:
                             # Do something with the response data (e.g., print it)
                             print("response received seccessfully")
                             self.write_data_into_file(file_path,symbol,response)
-                            print("Successfully loaded symbols historical data")
-
                             time.sleep(1)
                             break
                     except Exception as e:
@@ -81,11 +77,12 @@ class Fetch_Historical_Data:
                         else:
                             # Print an error message if the request was not successful
                             print(f"Error: {response.status_code} - {response.text}")
+                    #print("Successfully loaded symbols historical data")
         except Exception as e:
             print(f"something went wrong in load_data_into_file: {e}")
 
     def load_nifty_index_data(self):
-        file_path = Path(f"Data/historical_index_data{os.getenv('Today')}.json")
+        file_path = Path(f"Data/historical_index_data{self.config.today}.json")
         print(file_path)
 
         #update historical_index_file_path
@@ -94,7 +91,7 @@ class Fetch_Historical_Data:
         try:
             for j in range(3):
                 instrument_key = 'NSE_INDEX|Nifty 50'
-                url = f'https://api.upstox.com/v3/historical-candle/{instrument_key}/minutes/3/{self.today}/{self.from_date}'
+                url = f'https://api.upstox.com/v3/historical-candle/{instrument_key}/minutes/3/{self.config.today}/{self.config.from_day}'
                 headers = self.authenticate()
                 try:
                     print(f" in index try {j}...")
@@ -105,8 +102,6 @@ class Fetch_Historical_Data:
                     if response.status_code == 200:
                         # Do something with the response data (e.g., print it)
                         self.write_data_into_file(file_path=file_path,symbol=instrument_key,response=response)
-                        print("Successfully loaded symbols historical data")
-
                         break
                     else:
                         raise ValueError
@@ -121,6 +116,7 @@ class Fetch_Historical_Data:
                         print(f"Retried 3 times and Error: {response.status_code} - {response.text}")
 
                         break
+                #print("Successfully loaded symbols historical data")
 
         except Exception as e:
             print(f"something went wrong in load_nifty_index_data: {e}")
